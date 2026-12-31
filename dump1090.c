@@ -2624,6 +2624,7 @@ char *aircraftsToJson(int *len) {
 
 #define MODES_CONTENT_TYPE_HTML "text/html;charset=utf-8"
 #define MODES_CONTENT_TYPE_JSON "application/json;charset=utf-8"
+#define MODES_CONTENT_TYPE_TEXT "text/plain;charset=utf-8"
 
 /* Get an HTTP request header and write the response to the client.
  * Again here we assume that the socket buffer is enough without doing
@@ -2637,6 +2638,7 @@ int handleHTTPRequest(struct client *c) {
     int httpver, keepalive;
     char *p, *url, *content;
     char *ctype;
+    int iskey;
 
     if (Modes.debug & MODES_DEBUG_NET)
         printf("\nHTTP request: %s\n", c->buf);
@@ -2664,18 +2666,21 @@ int handleHTTPRequest(struct client *c) {
         printf("HTTP requested URL: %s\n\n", url);
     }
 
-    /* Select the content to send, we have just two so far:
+    /* Select the content to send, we have just three so far:
      * "/" -> Our google map application.
-     * "/data.json" -> Our ajax request to update planes. */
+     * "/data.json" -> Our ajax request to update planes.
+     * "/openaip.txt" -> The openAIP API key, empty if there is no such file. */
+    iskey = strstr(url, "/openaip.txt") != NULL;
     if (strstr(url, "/data.json")) {
         content = aircraftsToJson(&clen);
         ctype = MODES_CONTENT_TYPE_JSON;
     } else {
         struct stat sbuf;
         int fd = -1;
+        char *file = iskey ? "openaip.txt" : "gmap.html";
 
-        if (stat("gmap.html",&sbuf) != -1 &&
-            (fd = open("gmap.html",O_RDONLY)) != -1)
+        if (stat(file,&sbuf) != -1 &&
+            (fd = open(file,O_RDONLY)) != -1)
         {
             content = malloc(sbuf.st_size);
             if (read(fd,content,sbuf.st_size) == -1) {
@@ -2683,6 +2688,9 @@ int handleHTTPRequest(struct client *c) {
                     strerror(errno));
             }
             clen = sbuf.st_size;
+        } else if (iskey) {
+            content = strdup("");
+            clen = 0;
         } else {
             char buf[128];
 
@@ -2691,21 +2699,23 @@ int handleHTTPRequest(struct client *c) {
             content = strdup(buf);
         }
         if (fd != -1) close(fd);
-        ctype = MODES_CONTENT_TYPE_HTML;
+        ctype = iskey ? MODES_CONTENT_TYPE_TEXT : MODES_CONTENT_TYPE_HTML;
     }
 
-    /* Create the header and send the reply. */
+    /* Create the header and send the reply. Other web sites are not allowed
+     * to read the API key. */
     hdrlen = snprintf(hdr, sizeof(hdr),
         "HTTP/1.1 200 OK\r\n"
         "Server: Dump1090\r\n"
         "Content-Type: %s\r\n"
         "Connection: %s\r\n"
         "Content-Length: %d\r\n"
-        "Access-Control-Allow-Origin: *\r\n"
+        "%s"
         "\r\n",
         ctype,
         keepalive ? "keep-alive" : "close",
-        clen);
+        clen,
+        iskey ? "" : "Access-Control-Allow-Origin: *\r\n");
 
     if (Modes.debug & MODES_DEBUG_NET)
         printf("HTTP Reply header:\n%s", hdr);

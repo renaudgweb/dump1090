@@ -2,5 +2,6 @@
 dump1090
 testfiles/*.bin
 misc
+openaip.txt
 frames.js
 .*.swp

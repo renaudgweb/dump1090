@@ -59,6 +59,30 @@ In interactive mode it is possible to have a less information dense but more
 all the recently seen aircrafts with some additional information such as
 altitude and flight number, extracted from the received Mode S packets.
 
+Maps and openAIP API key
+---
+
+The button below the zoom controls of the web page selects the map:
+
+* OpenStreetMap, the default.
+* OpenStreetMap + openAIP, that adds airspaces, airports and other aeronautical
+  data. **This map requires an openAIP API key.**
+* IGN OACI-VFR, the French aeronautical chart. It only covers France.
+
+The OpenStreetMap and IGN maps work without any setup. To install the openAIP
+API key:
+
+1. Create an account at https://www.openaip.net and log in.
+2. In your user profile, open the "API Clients" page and request a new API
+   client. Copy its API key.
+3. Save the key, and nothing else, in a file called `openaip.txt` in the
+   directory where you run dump1090 (the one containing `gmap.html`).
+4. Reload the web page and select "OpenStreetMap + openAIP".
+
+The file is ignored by git, so that the key is not published by mistake. However
+everybody that can open the web page can also read the key: don't expose the
+HTTP port to the Internet.
+
 Using files as source of data
 ---
 

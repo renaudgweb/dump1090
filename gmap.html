@@ -380,11 +380,13 @@
             attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         });
 
+        // Personal API key, read by dump1090 from the file openaip.txt
+        const openaipKey = await fetch('/openaip.txt').then(r => r.text()).then(t => t.trim()).catch(() => '');
         const openaipLayer = L.tileLayer('https://api.tiles.openaip.net/api/data/openaip/{z}/{x}/{y}.png?apiKey={apiKey}', {
             maxZoom: 19,
             maxNativeZoom: 14,
-            apiKey: encodeURIComponent(localStorage.getItem('openaipKey') ?? ''),
-            attribution: '&copy; <a href="https://www.openaip.net">openAIP</a> (<a href="#" onclick="askOpenaipKey(); return false">API key</a>)'
+            apiKey: encodeURIComponent(openaipKey),
+            attribution: '&copy; <a href="https://www.openaip.net">openAIP</a>'
         });
 
         // "ign_scan_ws" is the public key shared by all the users of the IGN scanned maps
@@ -404,22 +406,12 @@
             'IGN OACI-VFR': oaciLayer
         };
 
-        // The openAIP key is personal: keep it in the browser, not in this file
-        window.askOpenaipKey = () => {
-            const key = prompt('openAIP API key (openaip.net, "API Clients" page of your profile):',
-                localStorage.getItem('openaipKey') ?? '')?.trim();
-            if (key == null) return;
-            localStorage.setItem('openaipKey', key);
-            openaipLayer.options.apiKey = encodeURIComponent(key);
-            openaipLayer.redraw();
-        };
-
         (maps[localStorage.getItem('mapLayer')] ?? maps['OpenStreetMap']).addTo(map);
         L.control.layers(maps, null, { position: 'topleft' }).addTo(map);
 
         map.on('baselayerchange', ({ name, layer }) => {
             localStorage.setItem('mapLayer', name);
-            if (layer.hasLayer?.(openaipLayer) && !localStorage.getItem('openaipKey')) askOpenaipKey();
+            if (layer.hasLayer?.(openaipLayer) && !openaipKey) alert('openAIP: no API key found in openaip.txt');
         });
 
         map.on('moveend', () => {
