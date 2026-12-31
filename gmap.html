@@ -374,10 +374,53 @@
             savedView ? savedView.zoom : 8
         );
 
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        // Available maps
+        const osmLayer = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
             attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        }).addTo(map);
+        });
+
+        const openaipLayer = L.tileLayer('https://api.tiles.openaip.net/api/data/openaip/{z}/{x}/{y}.png?apiKey={apiKey}', {
+            maxZoom: 19,
+            maxNativeZoom: 14,
+            apiKey: encodeURIComponent(localStorage.getItem('openaipKey') ?? ''),
+            attribution: '&copy; <a href="https://www.openaip.net">openAIP</a> (<a href="#" onclick="askOpenaipKey(); return false">API key</a>)'
+        });
+
+        // "ign_scan_ws" is the public key shared by all the users of the IGN scanned maps
+        const oaciLayer = L.tileLayer('https://data.geopf.fr/private/wmts?apikey=ign_scan_ws' +
+            '&SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.MAPS.SCAN-OACI' +
+            '&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM_6_11&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', {
+            maxZoom: 19,
+            minNativeZoom: 6,
+            maxNativeZoom: 11,
+            bounds: [[40.3893, -5.99644], [51.4441, 11.146]], // France only
+            attribution: '&copy; <a href="https://cartes.gouv.fr/catalogue/dataset/IGNF_SCAN-OACI">IGN, SIA</a>'
+        });
+
+        const maps = {
+            'OpenStreetMap': osmLayer(),
+            'OpenStreetMap + openAIP': L.layerGroup([osmLayer(), openaipLayer]),
+            'IGN OACI-VFR': oaciLayer
+        };
+
+        // The openAIP key is personal: keep it in the browser, not in this file
+        window.askOpenaipKey = () => {
+            const key = prompt('openAIP API key (openaip.net, "API Clients" page of your profile):',
+                localStorage.getItem('openaipKey') ?? '')?.trim();
+            if (key == null) return;
+            localStorage.setItem('openaipKey', key);
+            openaipLayer.options.apiKey = encodeURIComponent(key);
+            openaipLayer.redraw();
+        };
+
+        (maps[localStorage.getItem('mapLayer')] ?? maps['OpenStreetMap']).addTo(map);
+        L.control.layers(maps, null, { position: 'topleft' }).addTo(map);
+
+        map.on('baselayerchange', ({ name, layer }) => {
+            localStorage.setItem('mapLayer', name);
+            if (layer.hasLayer?.(openaipLayer) && !localStorage.getItem('openaipKey')) askOpenaipKey();
+        });
 
         map.on('moveend', () => {
             const center = map.getCenter();
