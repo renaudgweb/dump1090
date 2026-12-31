@@ -2568,6 +2568,7 @@ int decodeHexMessage(struct client *c) {
 /* Return a description of planes in json. */
 char *aircraftsToJson(int *len) {
     struct aircraft *a = Modes.aircrafts;
+    time_t now = time(NULL);
     int buflen = 1024; /* The initial buffer is incremented as needed. */
     char *buf = malloc(buflen), *p = buf;
     int l;
@@ -2577,6 +2578,7 @@ char *aircraftsToJson(int *len) {
     while(a) {
         int altitude = a->altitude, speed = a->speed;
         char squawk[16] = "null", vert_rate[16] = "null";
+        char lat[16] = "null", lon[16] = "null";
 
         /* Convert units to metric if --metric was specified. */
         if (Modes.metric) {
@@ -2591,21 +2593,26 @@ char *aircraftsToJson(int *len) {
         if (a->vert_rate_valid)
             snprintf(vert_rate,sizeof(vert_rate),"%d",a->vert_rate);
 
+        /* The position is null until it is decoded. */
         if (a->lat != 0 && a->lon != 0) {
-            l = snprintf(p,buflen,
-                "{\"hex\":\"%s\", \"flight\":\"%s\", \"lat\":%f, "
-                "\"lon\":%f, \"altitude\":%d, \"track\":%d, "
-                "\"speed\":%d, \"squawk\":%s, \"vert_rate\":%s},\n",
-                a->hexaddr, a->flight, a->lat, a->lon, altitude, a->track,
-                speed, squawk, vert_rate);
-            p += l; buflen -= l;
-            /* Resize if needed. */
-            if (buflen < 256) {
-                int used = p-buf;
-                buflen += 1024; /* Our increment. */
-                buf = realloc(buf,used+buflen);
-                p = buf+used;
-            }
+            snprintf(lat,sizeof(lat),"%f",a->lat);
+            snprintf(lon,sizeof(lon),"%f",a->lon);
+        }
+
+        l = snprintf(p,buflen,
+            "{\"hex\":\"%s\", \"flight\":\"%s\", \"lat\":%s, "
+            "\"lon\":%s, \"altitude\":%d, \"track\":%d, "
+            "\"speed\":%d, \"squawk\":%s, \"vert_rate\":%s, "
+            "\"seen\":%d},\n",
+            a->hexaddr, a->flight, lat, lon, altitude, a->track,
+            speed, squawk, vert_rate, (int)(now - a->seen));
+        p += l; buflen -= l;
+        /* Resize if needed. */
+        if (buflen < 256) {
+            int used = p-buf;
+            buflen += 1024; /* Our increment. */
+            buf = realloc(buf,used+buflen);
+            p = buf+used;
         }
         a = a->next;
     }
