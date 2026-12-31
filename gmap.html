@@ -203,6 +203,14 @@
                         <span class="info-panel__label">Heading</span>
                         <span class="info-panel__value" data-copy="${newPlane.track ?? '—'}" onclick="copyField(this)" title="Click to copy">${newPlane.track ?? '—'}°</span>
                     </div>
+                    <div class="info-panel__item">
+                        <span class="info-panel__label">Vertical rate</span>
+                        <span class="info-panel__value" data-copy="${newPlane.vert_rate ?? '—'}" onclick="copyField(this)" title="Click to copy">${newPlane.vert_rate ?? '—'} ft/min</span>
+                    </div>
+                    <div class="info-panel__item">
+                        <span class="info-panel__label">Squawk</span>
+                        <span class="info-panel__value" data-copy="${newPlane.squawk ?? '—'}" onclick="copyField(this)" title="Click to copy">${newPlane.squawk ?? '—'}</span>
+                    </div>
                 </div>
                 <div class="info-panel__coords" data-copy="${newPlane.lat.toFixed(4)}, ${newPlane.lon.toFixed(4)}" onclick="copyField(this)" title="Click to copy">${newPlane.lat.toFixed(4)}, ${newPlane.lon.toFixed(4)}</div>
             `;
@@ -310,6 +318,8 @@
                         existingPlane.lat = plane.lat;
                         existingPlane.lon = plane.lon;
                         existingPlane.track = plane.track;
+                        existingPlane.squawk = plane.squawk;
+                        existingPlane.vert_rate = plane.vert_rate;
                         existingPlane.flight = plane.flight;
 
                         // Update existing plane info in the panel if it is selected

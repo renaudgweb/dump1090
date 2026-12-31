@@ -116,6 +116,9 @@ struct aircraft {
     int altitude;       /* Altitude */
     int speed;          /* Velocity computed from EW and NS components. */
     int track;          /* Angle of flight. */
+    int squawk;         /* Squawk as base 10 number, -1 if unknown. */
+    int vert_rate;      /* Vertical rate in feet/min, negative if descending. */
+    int vert_rate_valid;    /* True if vert_rate is known. */
     time_t seen;        /* Time at which the last packet was received. */
     long messages;      /* Number of Mode S messages received. */
     /* Encoded latitude and longitude as extracted by odd and even
@@ -1310,15 +1313,16 @@ void decodeModesMessage(struct modesMessage *mm, unsigned char *msg) {
                                  (msg[9] << 8) |
                                  msg[10];
         } else if (mm->metype == 19 && mm->mesub >= 1 && mm->mesub <= 4) {
-            /* Airborne Velocity Message */
+            /* Airborne Velocity Message. The vertical rate has the same
+             * encoding in all the subtypes. */
+            mm->vert_rate_source = (msg[8]&0x10) >> 4;
+            mm->vert_rate_sign = (msg[8]&0x8) >> 3;
+            mm->vert_rate = ((msg[8]&7) << 6) | ((msg[9]&0xfc) >> 2);
             if (mm->mesub == 1 || mm->mesub == 2) {
                 mm->ew_dir = (msg[5]&4) >> 2;
                 mm->ew_velocity = ((msg[5]&3) << 8) | msg[6];
                 mm->ns_dir = (msg[7]&0x80) >> 7;
                 mm->ns_velocity = ((msg[7]&0x7f) << 3) | ((msg[8]&0xe0) >> 5);
-                mm->vert_rate_source = (msg[8]&0x10) >> 4;
-                mm->vert_rate_sign = (msg[8]&0x8) >> 3;
-                mm->vert_rate = ((msg[8]&7) << 6) | ((msg[9]&0xfc) >> 2);
                 /* Compute velocity and angle from the two speed
                  * components. */
                 mm->velocity = sqrt(mm->ns_velocity*mm->ns_velocity+
@@ -1872,6 +1876,9 @@ struct aircraft *interactiveCreateAircraft(uint32_t addr) {
     a->altitude = 0;
     a->speed = 0;
     a->track = 0;
+    a->squawk = -1;
+    a->vert_rate = 0;
+    a->vert_rate_valid = 0;
     a->odd_cprlat = 0;
     a->odd_cprlon = 0;
     a->odd_cprtime = 0;
@@ -2152,6 +2159,8 @@ struct aircraft *interactiveReceiveData(struct modesMessage *mm) {
 
     if (mm->msgtype == 0 || mm->msgtype == 4 || mm->msgtype == 20) {
         a->altitude = mm->altitude;
+    } else if (mm->msgtype == 5 || mm->msgtype == 21) {
+        a->squawk = mm->identity;
     } else if (mm->msgtype == 17 || mm->msgtype == 18) {
         if (mm->metype >= 1 && mm->metype <= 4) {
             memcpy(a->flight, mm->flight, sizeof(a->flight));
@@ -2199,10 +2208,15 @@ struct aircraft *interactiveReceiveData(struct modesMessage *mm) {
                 if (mm->movement_valid)
                     a->speed = decodeMovementField(mm->movement);
                 a->altitude = 0;  /* On ground. */
+                a->vert_rate_valid = 0;
                 decodeCPRSurface(a, mm->fflag, mm->raw_latitude,
                                  mm->raw_longitude);
             }
-        } else if (mm->metype == 19) {
+        } else if (mm->metype == 19 && mm->mesub >= 1 && mm->mesub <= 4) {
+            /* Vertical rate: 0 means not available, otherwise it is the
+             * number of 64 feet/min steps plus one. */
+            a->vert_rate_valid = (mm->vert_rate != 0);
+            a->vert_rate = (mm->vert_rate_sign ? -64 : 64) * (mm->vert_rate-1);
             if (mm->mesub == 1 || mm->mesub == 2) {
                 a->speed = mm->velocity;
                 a->track = mm->heading;
@@ -2481,9 +2495,10 @@ void modesSendSBSOutput(struct modesMessage *mm, struct aircraft *a) {
                             "0,0,0,0",
             mm->aa1, mm->aa2, mm->aa3, mm->altitude, a->lat, a->lon);
     } else if ((mm->msgtype == 17 || mm->msgtype == 18) && mm->metype == 19 && mm->mesub == 1) {
-        int vr = (mm->vert_rate_sign==0?1:-1) * (mm->vert_rate-1) * 64;
+        char vr[16] = "";   /* Empty field if not available. */
 
-        p += sprintf(p, "MSG,4,,,%02X%02X%02X,,,,,,,,%d,%d,,,%i,,0,0,0,0",
+        if (a->vert_rate_valid) snprintf(vr,sizeof(vr),"%d",a->vert_rate);
+        p += sprintf(p, "MSG,4,,,%02X%02X%02X,,,,,,,,%d,%d,,,%s,,0,0,0,0",
         mm->aa1, mm->aa2, mm->aa3, a->speed, a->track, vr);
     } else if (mm->msgtype == 21) {
         p += sprintf(p, "MSG,6,,,%02X%02X%02X,,,,,,,,,,,,,%d,%d,%d,%d,%d",
@@ -2561,6 +2576,7 @@ char *aircraftsToJson(int *len) {
     p += l; buflen -= l;
     while(a) {
         int altitude = a->altitude, speed = a->speed;
+        char squawk[16] = "null", vert_rate[16] = "null";
 
         /* Convert units to metric if --metric was specified. */
         if (Modes.metric) {
@@ -2568,13 +2584,20 @@ char *aircraftsToJson(int *len) {
             speed *= 1.852;
         }
 
+        /* The squawk is a string since leading zeros are significant.
+         * The vertical rate is always in feet/min, even with --metric. */
+        if (a->squawk != -1)
+            snprintf(squawk,sizeof(squawk),"\"%04d\"",a->squawk);
+        if (a->vert_rate_valid)
+            snprintf(vert_rate,sizeof(vert_rate),"%d",a->vert_rate);
+
         if (a->lat != 0 && a->lon != 0) {
             l = snprintf(p,buflen,
                 "{\"hex\":\"%s\", \"flight\":\"%s\", \"lat\":%f, "
                 "\"lon\":%f, \"altitude\":%d, \"track\":%d, "
-                "\"speed\":%d},\n",
+                "\"speed\":%d, \"squawk\":%s, \"vert_rate\":%s},\n",
                 a->hexaddr, a->flight, a->lat, a->lon, altitude, a->track,
-                speed);
+                speed, squawk, vert_rate);
             p += l; buflen -= l;
             /* Resize if needed. */
             if (buflen < 256) {
